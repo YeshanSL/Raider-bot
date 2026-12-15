@@ -20,6 +20,8 @@ module.exports = {
     const guildId = message.guild.id;
     const userId = message.author.id;
 
+    db.recordMessage(guildId, userId); // weekly/monthly/yearly records on the website
+
     // ─── Chat XP ───
     const userData = db.getXP(guildId, userId);
     const now = Date.now();

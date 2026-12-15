@@ -29,3 +29,12 @@ Copy these three files over your project, add the two variables on Render (Envir
 - Tunable in `src/config.js`: `XP_PER_VOICE_MIN` (now 8), `VOICE_SITTING_FIRST_DOUBLE_MIN`, `VOICE_SITTING_GRACE_MS`.
 - `/help` explains how chat and voice XP are earned. `/voicestats` shows the member's current sitting, XP/min and time until the next doubling.
 - **Fixed:** the Voice Session Summary now shows the XP actually earned (it used to estimate 5 XP/min) and adds a Sitting Bonus field.
+
+
+## Wrapped roasts + weekly/monthly/yearly records (15 Dec 2026)
+- **New (Weekly Wrapped):** two roast fields. **🌱 Touch Grass Award** goes to the most active member (most voice time). **🐢 Needs More Game Time** goes to whoever gained the least XP among that week's active members, with their XP shown. Each picks one of 10 random lines from `src/handlers/wrapped.js`. The second roast is skipped with fewer than 2 active members, or if it would land on the same person.
+- **New (records):** the bot keeps running totals per member for the current week, month and year: XP gained (after boosts), levels gained, voice time, messages sent and time per game. Stored in a new `records` collection; no session lists. Periods use India time, weeks start Monday. Keeps 104 weeks and 60 months; years are kept forever.
+- **New API route:** `GET /panel/records?guild=&type=week|month|year&key=` for the website's Records page. Needs the panel login like the other `/panel/*` routes.
+- Every message now counts toward records (not only XP-earning ones), via `db.recordMessage()` in `messageCreate.js`.
+- No new slash commands, so `npm run deploy` isn't needed. Records start counting from this deploy.
+- **Docs:** README, DOCUMENTATION.md (sections 1, 3, 7.9, 7.11, new 7.12, 9.2, 9.5, 12) and WEBSITE-TODO.md updated.

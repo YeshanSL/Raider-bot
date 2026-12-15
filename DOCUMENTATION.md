@@ -2,7 +2,7 @@
 
 How the bot works, how it is configured and deployed, where its data lives, and what to watch out for when changing it.
 
-> **Last updated:** 6 Nov 2026 (voice sitting bonus: voice XP doubles as a sitting doubles in length)
+> **Last updated:** 15 Dec 2026 (Weekly Wrapped roasts; weekly/monthly/yearly records for the website)
 
 ---
 
@@ -49,9 +49,10 @@ Raider is a Discord bot for gaming communities. It provides:
 - **Points shop.** Members earn points when they level up and spend them on XP boosts, nickname flair, shoutouts, XP packs and mystery boxes.
 - **FPS Team Mode.** Splits a voice channel into two private team channels so teams can't hear each other.
 - **Soundboard control.** Admins can stop specific members from using the Discord soundboard and external sounds.
-- **Weekly Wrapped.** A Sunday recap of who was most active, who leveled the most, the best duo and the most-played game.
+- **Weekly Wrapped.** A Sunday recap of who was most active, who leveled the most, the best duo and the most-played game, plus a "touch grass" roast for the most active member and a "not enough game time" roast for the lowest XP gain.
+- **Records.** Running weekly, monthly and yearly totals per member (XP, levels, voice time, messages, games), shown on the website's Records page.
 - **Server events.** Welcome messages, thank-you messages for boosts, AFK nickname tagging and a rotating status message.
-- **Website API.** `/status` (live stats) and `/panel/*` (control panel) for the separately hosted website.
+- **Website API.** `/status` (live stats) and `/panel/*` (control panel and records) for the separately hosted website.
 
 Commands work as slash commands (`/rank`) and, for most features, with the classic prefix (`!raider rank`). Both forms run the same handler code.
 
@@ -87,10 +88,10 @@ Raider-bot/
     ├── database.js          # All data access (MongoDB + in-memory cache)
     ├── scheduler.js         # Cron jobs: Weekly Wrapped, flair expiry
     ├── status-server.js     # HTTP server: health check (/), live stats (/status), routes /panel/*
-    ├── web-panel.js         # Website control panel API (/panel/*)
+    ├── web-panel.js         # Website API (/panel/*): control panel + records
     ├── events/              # One file per Discord event
     │   ├── ready.js               # Starts the 1-minute voice XP tick
-    │   ├── messageCreate.js       # Chat XP, level-up message, !raider commands, team panel bump
+    │   ├── messageCreate.js       # Chat XP, message count for records, level-up message, !raider commands, team panel bump
     │   ├── interactionCreate.js   # Slash commands + team panel buttons
     │   ├── voiceStateUpdate.js    # Voice sessions, summaries, AFK nickname
     │   ├── voiceLevelUp.js        # Custom event: announces voice level-ups
@@ -412,7 +413,11 @@ Runs every **Sunday at 12:00 PM IST** for every server and posts to `WRAPPED_CHA
 - **Winner of the Week:** most XP gained since the last Wrapped, measured against a saved snapshot.
 - **Best Duo:** the pair who spent the most time together in the same channel.
 - **Most Played Game:** across the whole squad.
+- **🌱 Touch Grass Award:** a random roast for the **Most Active** member (most voice time).
+- **🐢 Needs More Game Time:** a random roast for the member with the **lowest XP gain** that week, with their XP shown. Only members who were in voice at least once that week are considered, because the recap is built from voice sessions. It's skipped when fewer than 2 members were active, or when the lowest-XP member is also the most active one (so nobody gets both roasts).
 - **Squad Recap:** up to 20 members, each with hours, levels gained, top partner and top game.
+
+The roast lines are the `TOUCH_GRASS_LINES` and `NOT_ENOUGH_LINES` arrays at the top of `src/handlers/wrapped.js`, 10 each. `{user}` in a line is replaced with the member's mention. Mentions inside embeds show the name but don't send a ping.
 
 Each run saves a new snapshot, so "XP gained" is always measured since the previous run. If there was no voice activity that week, nothing is posted.
 
@@ -465,12 +470,59 @@ Plain text `Raider bot is running.` Render uses it to decide the deploy is healt
 | `GET /panel/members` | `?guild&q=<search>` | `{ members: [ { id, name, avatar } ] }` (max 8, no bots) |
 | `POST /panel/channel` | `{ guildId, type: welcome\|boost\|levelup\|voice\|dashboard, channelId }` | Same as `/setchannel`: saved to `channel_overrides` |
 | `POST /panel/team` | `{ guildId, action: setup\|on\|off\|panel-on\|panel-off\|assign, channelId?, userId?, team?: "1"\|"2" }` | Runs the same code as `/team`, acting as an admin |
+| `GET /panel/records` | `?guild&type=week\|month\|year&key=<period key>` | Records for one period (see section 7.12). `key` is optional; it defaults to the newest period of that type |
 | `POST /panel/soundboard` | `{ guildId, action: block\|unblock, userId, channelIds?: [ids] }` | Same as `/soundboard-block` / `-unblock`; no `channelIds` = all voice channels |
 
 Differences from the slash commands:
 
 - Panel soundboard blocks **skip the role-hierarchy check**, because the panel acts with full admin rights. They still refuse the bot itself, the owner and Administrators.
 - Panel team actions don't post the command's reply in Discord. The reply is captured and returned as `message`, with mentions turned into names and markdown removed. `panel-on` still posts the self-select panel in Discord, as `/team panel on` does.
+
+### 7.12 Weekly / monthly / yearly records
+
+Running totals per member, kept for the website's **Records** page. No session lists are stored or returned: only one totals object per member per period.
+
+**What's counted** (`recordStat()` in `src/database.js`):
+
+| Field | Added when | Source |
+|---|---|---|
+| `xp` | Any XP is awarded (chat, voice tick, shop XP packs, mystery boxes), **after** boosts are applied | `addXP()` |
+| `levels` | Those XP awards cause level-ups | `addXP()` |
+| `seconds` | A voice session ends (leave or channel switch) | `endVoiceSession()` |
+| `games` | Same, if a game was detected: `{ "<game name>": seconds }` | `endVoiceSession()` |
+| `messages` | **Every** message a member sends in the server (not just the ones that earn XP, which have a 1-minute cooldown) | `recordMessage()` from `messageCreate.js` |
+
+**Periods.** Every update is added to three periods at once: the current week, month and year. Keys look like `week:2026-12-14` (the Monday the week starts on), `month:2026-12` and `year:2026`. Periods are calculated in **India Standard Time** (UTC+5:30, no daylight saving), so a week runs from Monday 00:00 to Sunday 23:59 IST. That is different from the Wrapped recap, which covers the 7 days before Sunday 12:00 IST.
+
+**Retention.** When a new period starts, older ones are pruned: the newest **104 weeks** (about 2 years) and **60 months** (5 years) are kept. Years are kept forever.
+
+**Things to know:**
+- Voice time is credited to the period the session **ends** in. A session that runs across midnight on Sunday counts entirely toward the new week.
+- Voice sessions that are still running don't count until they end (same as the session history).
+- Records only start counting from the deploy that added them (15 Dec 2026). Older XP gains weren't stored per period, so earlier weeks can't be filled in.
+
+**API:** `GET /panel/records?guild=<id>&type=week|month|year&key=<optional>` (login required, like every `/panel/*` route) returns:
+
+```json
+{
+  "type": "week",
+  "key": "week:2026-12-14",          // the period returned
+  "current": "week:2026-12-14",      // the period happening now
+  "periods": ["week:2026-12-14", "week:2026-12-07"],  // all stored periods of this type, newest first
+  "users": [                          // sorted by XP gained, then voice time
+    {
+      "id": "123", "name": "Display name", "username": "discordname", "avatar": "https://…",
+      "inServer": true, "joinedAt": 1700000000000,
+      "level": 12, "totalXp": 18450, "points": 120,      // current, all-time values
+      "xp": 2210, "levels": 1, "seconds": 14400, "messages": 87,   // this period
+      "topGame": { "name": "Valorant", "seconds": 9000 },
+      "games": [ { "name": "Valorant", "seconds": 9000 } ]          // top 5 this period
+    }
+  ]
+}
+```
+
+Members who have left the server show as `"Former member"` with `inServer: false`. The route fetches any members missing from the cache in one request, so names and avatars show up.
 
 ---
 
@@ -526,8 +578,9 @@ Differences from the slash commands:
 | `flair` | `{ [userId]: { flair, expiresAt } }` | Buying flair; cleared by the expiry job |
 | `wrapped_snapshot` | `{ [userId]: { level, xp } }` | Weekly Wrapped |
 | `channel_overrides` | `{ WELCOME_CHANNEL_ID?: id, BOOST_CHANNEL_ID?: id, ... }` | `/setchannel`, website panel |
+| `records` | `{ ["week:YYYY-MM-DD" \| "month:YYYY-MM" \| "year:YYYY"]: { [userId]: { xp, levels, seconds, messages, games: { [name]: seconds } } } }` | XP awards, voice sessions ending, every message (section 7.12) |
 
-A collection only appears in Atlas after its first write, so `shop`, `boosts`, `flair` and `channel_overrides` may not exist yet. That's normal.
+A collection only appears in Atlas after its first write, so `shop`, `boosts`, `flair`, `channel_overrides` and `records` may not exist yet. That's normal.
 
 Times are in milliseconds since the Unix epoch. `duration` is in seconds.
 
@@ -564,6 +617,7 @@ Everything else in the bot reaches the data through these exports (`client.db` o
 | Shop | `getShopItems(g)` · `setShopItems(g,items)` |
 | Boosts | `getActiveBoost(g,u)` → `{ multiplier, expiresAt }` or `null` · `setBoost(g,u,multiplier,minutes)` |
 | Flair | `getFlair(g,u)` · `setFlair(g,u,text,minutes)` · `clearFlair(g,u)` · `getExpiredFlairs()` |
+| Records | `recordMessage(g,u)` (counts one message) · `getRecords(g)` → `{ [periodKey]: { [userId]: totals } }` · `periodKeys(ms?)` → `["week:…", "month:…", "year:…"]` for a time (default now). XP, levels and voice time are recorded automatically by `addXP()` and `endVoiceSession()` |
 | Channel overrides | `getAllChannelOverrides()` → `{ [guildId]: { CONFIG_KEY: channelId } }` · `setChannelOverride(g,key,channelId)` |
 
 `g` = guild ID, `u` = user ID. Getters can return the cached object itself, so a caller that changes it must then call the matching setter (which calls `persist()`). The existing handlers all do this.
@@ -646,7 +700,9 @@ The bot's role must also be **above** the roles of the members it acts on.
 | 5 | Dashboard buttons stop working after 60 s. | By design (collector timeout) | — |
 | 6 | `npm install` on Render reports **1 high-severity vulnerability**. | Unknown until checked | Run `npm audit` and `npm audit fix` |
 | 7 | **`ready.js` and `index.js` both handle "ready".** That's why "online" and "Logged in" each appear in the log. | Harmless duplication | Merge them into one handler |
-| 8 | **Website connection items** (panel off, missing `STATUS_*` variables, login rate-limit bypass). | Website panel and owner/admin list don't work yet | See [`WEBSITE-TODO.md`](WEBSITE-TODO.md) |
+| 8 | **Records start empty and use session end times.** | No records before 15 Dec 2026; a voice session counts toward the period it ends in | See section 7.12 |
+| 9 | **The "Needs More Game Time" roast only sees members who were in voice that week.** | Someone who only chatted, or didn't show up at all, can't get it | Build the candidate list from the `records` week instead of voice sessions |
+| 10 | **Website connection items** (panel off, missing `STATUS_*` variables, login rate-limit bypass). | Website panel and owner/admin list don't work yet | See [`WEBSITE-TODO.md`](WEBSITE-TODO.md) |
 
 **Fixed on 3 Nov 2026:** MongoDB startup restored in `index.js`; event-handler errors no longer crash the bot; voice XP is no longer counted twice; `/points`, `/shop` and `/wrapped` registered again; `node_modules/` and the stray `Raider-bot` submodule entry removed from git; README updated; `.env.example` uses `MONGODB_DB=raider`.
 
