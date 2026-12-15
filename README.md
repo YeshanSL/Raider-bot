@@ -74,6 +74,15 @@ Spend points on XP boosts, temporary nickname flair, shoutouts, instant XP packs
 ### ✅ Weekly Wrapped
 Every **Sunday at 12:00 PM IST** the bot posts a recap: most active member, biggest XP gain, best duo, most played game, and a squad summary.
 
+It also roasts two people, with a random line each week:
+- **🌱 Touch Grass Award:** whoever spent the most time in voice, e.g. *"@you, your chair has filed a restraining order. 🪑"*
+- **🐢 Needs More Game Time:** whoever gained the least XP among members who were active that week, e.g. *"@you, the squad filed a missing persons report. 📋"*
+
+The roast lines live at the top of `src/handlers/wrapped.js` (`TOUCH_GRASS_LINES`, `NOT_ENOUGH_LINES`); `{user}` is replaced with the mention.
+
+### ✅ Records (website)
+The bot keeps running totals per member for the **current week, month and year**: XP gained, levels gained, voice time, messages sent and time per game. The website's **Records** page shows them in a sortable, searchable table, with past periods in a dropdown. Only totals are stored, not session lists. Periods follow India time (weeks run Monday to Sunday). Weeks are kept for 2 years, months for 5, years forever.
+
 ### ✅ FPS Team Mode (Admin Only)
 Splits players into two private team voice channels so each team only hears itself. Admins can assign teams, or post a **self-select panel** with Team 1 / Team 2 / Reset buttons.
 
@@ -144,7 +153,7 @@ Raider-bot/
     ├── database.js        # MongoDB storage (with in-memory cache)
     ├── scheduler.js       # Weekly Wrapped + flair expiry jobs
     ├── status-server.js   # Health check + /status for the website
-    ├── web-panel.js       # Website control panel API (/panel/*)
+    ├── web-panel.js       # Website API (/panel/*): control panel + weekly/monthly/yearly records
     ├── events/            # Discord event handlers (messages, voice, joins, boosts, ...)
     └── handlers/          # Command logic (rank, team, shop, points, soundboard, wrapped, ...)
 ```
@@ -159,7 +168,7 @@ The bot runs on **Render** as a Web Service (`npm install` / `npm start`), with 
 
 ## 🌐 Website
 
-The website is hosted separately and connects to the bot through `/status` (live stats) and `/panel/*` (control panel). Setup steps and open items are in **[WEBSITE-TODO.md](WEBSITE-TODO.md)**.
+The website is hosted separately and connects to the bot through `/status` (live stats) and `/panel/*` (control panel and the Records page, both behind `PANEL_PASSKEY`). Setup steps and open items are in **[WEBSITE-TODO.md](WEBSITE-TODO.md)**.
 
 ---
 

@@ -9,6 +9,38 @@ function formatHours(seconds) {
   return `${m}m`;
 }
 
+// Roasts for whoever played the most this week. {user} gets swapped for a mention.
+const TOUCH_GRASS_LINES = [
+  "{user}, go touch grass. Real grass. Not the Minecraft kind. 🌱",
+  "{user}, your chair has filed a restraining order. 🪑",
+  "{user}, the sun called. It wants to know if you're still alive. ☀️",
+  "{user}, your mom says dinner's been ready since Tuesday. 🍝",
+  "{user}, at this point the game should be paying YOU. 💸",
+  "{user}, scientists have confirmed you are now 40% RGB. 🌈",
+  "{user}, outside has better graphics, I promise. 🌳",
+  "{user}, your keyboard is begging for a day off. ⌨️",
+  "{user}, when was the last time you saw a cloud that wasn't a save file? ☁️",
+  "{user}, hydrate. Blink. Stand up. In that order. 💧",
+];
+
+// Roasts for whoever gained the least XP this week (among people who showed up).
+const NOT_ENOUGH_LINES = [
+  "{user}, did you even play this week or just open Discord to lurk? 👀",
+  "{user}, your XP bar moved slower than a loading screen on dial-up. 🐌",
+  "{user}, the squad filed a missing persons report. 📋",
+  "{user}, touching grass is great, but maybe touch a controller too? 🎮",
+  "{user}, your gaming chair is getting cold. 🥶",
+  "{user}, even the AFK players out-grinded you. 💤",
+  "{user}, is everything okay at home? Blink twice if you've been kidnapped by a social life. 😬",
+  "{user}, bold strategy: winning by not playing. Didn't work. 📉",
+  "{user}, the lobby forgot what your voice sounds like. 🔇",
+  "{user}, your XP gain this week was a rounding error. 🧮",
+];
+
+function pickLine(lines, userId) {
+  return lines[Math.floor(Math.random() * lines.length)].replace('{user}', `<@${userId}>`);
+}
+
 // Sums how much time each pair of users spent together in the *same* voice
 // channel this week, by intersecting their session time ranges. Returns a
 // map of "userA|userB" (sorted) -> overlap seconds.
@@ -129,6 +161,21 @@ async function generateWrapped(client, guild) {
   }
   if (topGameServer) {
     embed.addFields({ name: '🎮 Most Played Game', value: `${topGameServer[0]} — ${formatHours(topGameServer[1])} across the squad`, inline: true });
+  }
+
+  // ─── Roasts: touch grass (most hours) + not enough game time (least XP) ───
+  if (mostActive) {
+    embed.addFields({ name: '🌱 Touch Grass Award', value: pickLine(TOUCH_GRASS_LINES, mostActive[0]), inline: false });
+  }
+  if (activeUserIds.size >= 2) {
+    const slacker = Object.entries(gains).sort((a, b) => a[1].xpGained - b[1].xpGained)[0];
+    if (slacker && slacker[0] !== mostActive?.[0]) {
+      embed.addFields({
+        name: '🐢 Needs More Game Time',
+        value: `${pickLine(NOT_ENOUGH_LINES, slacker[0])} (+${slacker[1].xpGained} XP)`,
+        inline: false,
+      });
+    }
   }
 
   // ─── Per-member recap lines ───
