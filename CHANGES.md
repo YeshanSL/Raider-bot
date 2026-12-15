@@ -38,3 +38,7 @@ Copy these three files over your project, add the two variables on Render (Envir
 - Every message now counts toward records (not only XP-earning ones), via `db.recordMessage()` in `messageCreate.js`.
 - No new slash commands, so `npm run deploy` isn't needed. Records start counting from this deploy.
 - **Docs:** README, DOCUMENTATION.md (sections 1, 3, 7.9, 7.11, new 7.12, 9.2, 9.5, 12) and WEBSITE-TODO.md updated.
+
+
+## Voice summary total time fix (15 Dec 2026)
+- **Fixed:** "Total VC Time" on the Voice Session Summary added up every member's own time, so 6 people in a 12-hour call showed about 38h. It now shows how long the call lasted: from the first person joining the empty channel to the last person leaving, whoever they are (`sessionSeconds()` in `src/voice-summary.js`). The "(… min)" line and the `VOICE_SUMMARY_MIN_SECONDS` check use the same value. Per-member times are unchanged.

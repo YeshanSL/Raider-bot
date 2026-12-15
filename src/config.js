@@ -13,7 +13,7 @@ module.exports = {
   // Image shown at the top-right of the summary (direct https link). Falls
   // back to the server icon, then the bot's avatar.
   VOICE_SUMMARY_IMAGE_URL: process.env.VOICE_SUMMARY_IMAGE_URL || '',
-  // Sessions with less total voice time than this are not summarised.
+  // Sessions shorter than this (first join → last leave) are not summarised.
   VOICE_SUMMARY_MIN_SECONDS: 60,
 
   // ─── XP Settings ───

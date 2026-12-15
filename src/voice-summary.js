@@ -69,6 +69,11 @@ function formatTime(seconds) {
   return `${s}s`;
 }
 
+// Length of a finished session in seconds: first join → last leave.
+function sessionSeconds(session) {
+  return Math.max(0, (session.endedAt - session.startedAt) / 1000);
+}
+
 // Adds the time since the last check to whatever game was being played then.
 function sampleEntry(session, entry, now, gameNow) {
   if (entry.lastGame) {
@@ -150,7 +155,10 @@ function buildMessage(session, config, thumbnailUrl) {
     .filter(([, secs]) => secs >= MIN_GAME_SECONDS)
     .sort((a, b) => b[1] - a[1]);
 
-  const totalSeconds = members.reduce((sum, m) => sum + m.seconds, 0);
+  // How long the call lasted: from the first person joining the empty channel
+  // to the last person leaving, whoever they were. Not the sum of everyone's
+  // time (6 people in a 12h call would otherwise show as 72h).
+  const totalSeconds = sessionSeconds(session);
   const startTs = Math.floor(session.startedAt / 1000);
   const endTs = Math.floor(session.endedAt / 1000);
 
@@ -211,8 +219,7 @@ function buildMessage(session, config, thumbnailUrl) {
 // Posts the summary for a finished session to the voice log channel.
 async function send(client, guildId, session) {
   const config = client.config;
-  const totalSeconds = [...session.members.values()].reduce((sum, m) => sum + m.seconds, 0);
-  if (totalSeconds < config.VOICE_SUMMARY_MIN_SECONDS) return;
+  if (sessionSeconds(session) < config.VOICE_SUMMARY_MIN_SECONDS) return;
 
   const guild = client.guilds.cache.get(guildId);
   const logChannel = config.VOICE_LOG_CHANNEL_ID && guild?.channels.cache.get(config.VOICE_LOG_CHANNEL_ID);
