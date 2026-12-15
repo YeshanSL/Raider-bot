@@ -94,6 +94,41 @@ const routes = {
     };
   },
 
+  // Weekly / monthly / yearly records. ?type=week|month|year&key=<optional period key, newest if empty>
+  async 'GET /panel/records'(client, { guild, query }) {
+    const db = client.db;
+    const type = ['week', 'month', 'year'].includes(query.get('type')) ? query.get('type') : 'week';
+    const all = db.getRecords(guild.id);
+    const periods = Object.keys(all).filter(k => k.startsWith(type + ':')).sort().reverse();
+    const key = periods.includes(query.get('key')) ? query.get('key') : periods[0] || null;
+    const current = db.periodKeys().find(k => k.startsWith(type + ':'));
+    const stats = key ? all[key] : {};
+    const ids = Object.keys(stats);
+
+    // Load any members not cached yet (one request), so names and avatars show
+    const missing = ids.filter(id => !guild.members.cache.has(id));
+    if (missing.length) await guild.members.fetch({ user: missing }).catch(() => {});
+
+    const users = ids.map(id => {
+      const s = stats[id], m = guild.members.cache.get(id), lvl = db.getXP(guild.id, id);
+      const topGame = Object.entries(s.games || {}).sort((a, b) => b[1] - a[1])[0];
+      return {
+        id,
+        name: m?.displayName || 'Former member',
+        username: m?.user.username || null,
+        avatar: m?.displayAvatarURL({ extension: 'png', size: 64 }) || null,
+        inServer: !!m,
+        joinedAt: m?.joinedTimestamp || null,
+        level: lvl.level, totalXp: db.totalXPEarned(lvl.level, lvl.xp), points: db.getPoints(guild.id, id),
+        xp: s.xp, levels: s.levels, seconds: s.seconds, messages: s.messages,
+        topGame: topGame ? { name: topGame[0], seconds: topGame[1] } : null,
+        games: Object.entries(s.games || {}).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, seconds]) => ({ name, seconds })),
+      };
+    }).sort((a, b) => b.xp - a.xp || b.seconds - a.seconds);
+
+    return { type, key, current, periods, users };
+  },
+
   async 'GET /panel/members'(client, { guild, query }) {
     const q = (query.get('q') || '').trim();
     if (!q) return { members: [] };

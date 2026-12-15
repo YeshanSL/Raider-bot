@@ -8,7 +8,7 @@ The website is hosted separately. **No code was changed for these items.** They'
 
 ## 1. The control panel is turned off on Render
 
-**What's happening:** `src/web-panel.js` only works if `PANEL_PASSKEY` is set. Render's Environment tab doesn't have it, so every `/panel/*` request returns:
+**What's happening:** `src/web-panel.js` only works if `PANEL_PASSKEY` is set. This also blocks the website's **Records** page, which uses `/panel/records`. Render's Environment tab doesn't have it, so every `/panel/*` request returns:
 
 ```
 503  { "error": "The control panel is off. Set PANEL_PASSKEY on the bot, then redeploy." }

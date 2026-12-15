@@ -10,7 +10,7 @@ const { MongoClient } = require('mongodb');
 // MongoDB in the background.
 const STORES = [
   'xp', 'sessions', 'teams', 'soundboard_blocks', 'wrapped_snapshot',
-  'points', 'shop', 'boosts', 'flair', 'channel_overrides',
+  'points', 'shop', 'boosts', 'flair', 'channel_overrides', 'records',
 ];
 
 // Old JSON files, imported into MongoDB once if their collection is empty
@@ -113,6 +113,7 @@ function addXP(guildId, userId, amount) {
   setXP(guildId, userId, user);
 
   const levelsGained = user.level - startingLevel;
+  recordStat(guildId, userId, r => { r.xp += amount; r.levels += levelsGained; });
   if (levelsGained > 0) {
     // Points are a separate spendable balance — awarding them here never
     // touches XP/level itself, so the leaderboard is unaffected.
@@ -182,6 +183,10 @@ function endVoiceSession(guildId, userId, game = null) {
   // Keep last 2000 sessions per guild (enough for a weekly recap on an active server)
   if (cache.sessions[guildId].length > 2000) cache.sessions[guildId] = cache.sessions[guildId].slice(-2000);
   persist('sessions', guildId);
+  recordStat(guildId, userId, r => {
+    r.seconds += duration;
+    if (game) r.games[game] = (r.games[game] || 0) + duration;
+  });
   return {
     duration, channelId: session.channelId, game,
     xpEarned: session.xpEarned, sittingMinutes,
@@ -270,6 +275,57 @@ function getWrappedSnapshot(guildId) {
 function setWrappedSnapshot(guildId, data) {
   cache.wrapped_snapshot[guildId] = data;
   persist('wrapped_snapshot', guildId);
+}
+
+// ─── Weekly / monthly / yearly records (for the website) ───
+// Running totals per user per period — no session lists. Shape per guild:
+//   { "week:2026-12-14": { userId: { xp, levels, seconds, messages, games: { name: seconds } } },
+//     "month:2026-12": {...}, "year:2026": {...} }
+// Periods follow India Standard Time (UTC+5:30, no daylight saving), weeks start on Monday.
+const IST_MS = 5.5 * 60 * 60 * 1000;
+const KEEP_WEEKS = 104;   // ~2 years of weeks
+const KEEP_MONTHS = 60;   // 5 years of months (years are kept forever)
+
+function periodKeys(ts = Date.now()) {
+  const d = new Date(ts + IST_MS); // read the UTC fields of this as IST wall-clock time
+  const y = d.getUTCFullYear(), m = d.getUTCMonth();
+  const monday = new Date(Date.UTC(y, m, d.getUTCDate() - ((d.getUTCDay() + 6) % 7)));
+  const pad = n => String(n).padStart(2, '0');
+  return [
+    `week:${monday.getUTCFullYear()}-${pad(monday.getUTCMonth() + 1)}-${pad(monday.getUTCDate())}`,
+    `month:${y}-${pad(m + 1)}`,
+    `year:${y}`,
+  ];
+}
+
+function pruneRecords(guildId) {
+  const rec = cache.records[guildId];
+  for (const [type, keep] of [['week', KEEP_WEEKS], ['month', KEEP_MONTHS]]) {
+    const keys = Object.keys(rec).filter(k => k.startsWith(type + ':')).sort();
+    for (const k of keys.slice(0, Math.max(0, keys.length - keep))) delete rec[k];
+  }
+}
+
+function recordStat(guildId, userId, update) {
+  if (!cache.records[guildId]) cache.records[guildId] = {};
+  const rec = cache.records[guildId];
+  let created = false;
+  for (const key of periodKeys()) {
+    if (!rec[key]) { rec[key] = {}; created = true; }
+    if (!rec[key][userId]) rec[key][userId] = { xp: 0, levels: 0, seconds: 0, messages: 0, games: {} };
+    update(rec[key][userId]);
+  }
+  if (created) pruneRecords(guildId);
+  persist('records', guildId);
+}
+
+function recordMessage(guildId, userId) {
+  recordStat(guildId, userId, r => { r.messages += 1; });
+}
+
+// All stored periods for a guild: { "week:...": { userId: {...} }, ... }
+function getRecords(guildId) {
+  return cache.records[guildId] || {};
 }
 
 // ─── Points (spendable shop currency, separate from XP/level) ───
@@ -372,4 +428,5 @@ module.exports = {
   getActiveBoost, setBoost,
   getFlair, setFlair, clearFlair, getExpiredFlairs,
   getAllChannelOverrides, setChannelOverride,
+  recordMessage, getRecords, periodKeys,
 };
